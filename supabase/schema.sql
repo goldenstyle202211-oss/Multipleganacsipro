@@ -284,6 +284,7 @@ CREATE TABLE IF NOT EXISTS public.erp_products (
   barcode_symbology text NOT NULL DEFAULT 'Code 128',
   name text NOT NULL DEFAULT '',
   category_id text NOT NULL DEFAULT '',
+  sub_category text NOT NULL DEFAULT '',
   brand text NOT NULL DEFAULT '',
   unit text NOT NULL DEFAULT 'pc',
   unit_category text NOT NULL DEFAULT 'Count',
@@ -1382,6 +1383,7 @@ ALTER TABLE public.erp_product_variations ENABLE ROW LEVEL SECURITY;
 -- 7. PRODUCT PRICING TIERS, MULTI-UNIT CONVERSIONS, STOCK & TAX TABLES
 -- ============================================================================
 
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS sub_category text NOT NULL DEFAULT '';
 ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS purchase_unit text NOT NULL DEFAULT 'pc';
 ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS purchase_unit_cost numeric NOT NULL DEFAULT 0;
 ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS purchase_conversion_rate numeric NOT NULL DEFAULT 1;

@@ -112,6 +112,7 @@ CREATE TABLE IF NOT EXISTS public.erp_products (
   barcode_symbology text NOT NULL DEFAULT 'Code 128',
   name text NOT NULL DEFAULT '',
   category_id text NOT NULL DEFAULT '',
+  sub_category text NOT NULL DEFAULT '',
   brand text NOT NULL DEFAULT '',
   unit text NOT NULL DEFAULT 'pc',
   unit_category text NOT NULL DEFAULT 'Count',
@@ -1169,6 +1170,275 @@ ALTER TABLE public.biz_exchange_rates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.erp_product_packaging ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.erp_product_images ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.erp_product_variations ENABLE ROW LEVEL SECURITY;
+
+-- ============================================================================
+-- 5. PRODUCT PRICING TIERS, MULTI-UNIT CONVERSIONS, STOCK & TAX TABLES
+-- ============================================================================
+
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS sub_category text NOT NULL DEFAULT '';
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS purchase_unit text NOT NULL DEFAULT 'pc';
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS purchase_unit_cost numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS purchase_conversion_rate numeric NOT NULL DEFAULT 1;
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS retail_unit text NOT NULL DEFAULT 'pc';
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS retail_conversion_rate numeric NOT NULL DEFAULT 1;
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS min_wholesale_price numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS min_wholesale_qty numeric NOT NULL DEFAULT 1;
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS allow_quantity_pricing boolean NOT NULL DEFAULT false;
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS apply_tax boolean NOT NULL DEFAULT false;
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS opening_stock numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS opening_stock_unit text NOT NULL DEFAULT 'pc';
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS min_stock numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS max_stock numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS stock_location text NOT NULL DEFAULT '';
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS track_inventory boolean NOT NULL DEFAULT true;
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS weight text NOT NULL DEFAULT '';
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS dimensions text NOT NULL DEFAULT '';
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS batch_no text NOT NULL DEFAULT '';
+ALTER TABLE public.erp_products ADD COLUMN IF NOT EXISTS batch_info text NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS public.erp_product_prices (
+  id text NOT NULL,
+  owner_id text NOT NULL,
+  business_id text,
+  product_id text NOT NULL DEFAULT '',
+  selling_type text NOT NULL DEFAULT 'both',
+  purchase_price numeric NOT NULL DEFAULT 0,
+  retail_price numeric NOT NULL DEFAULT 0,
+  min_retail_price numeric NOT NULL DEFAULT 0,
+  wholesale_price numeric NOT NULL DEFAULT 0,
+  min_wholesale_price numeric NOT NULL DEFAULT 0,
+  min_wholesale_qty numeric NOT NULL DEFAULT 1,
+  allow_quantity_pricing boolean NOT NULL DEFAULT false,
+  tax_type text NOT NULL DEFAULT 'exclusive',
+  tax_rate numeric NOT NULL DEFAULT 0,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  data jsonb NOT NULL,
+  PRIMARY KEY (owner_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS public.erp_product_price_tiers (
+  id text NOT NULL,
+  owner_id text NOT NULL,
+  business_id text,
+  product_id text NOT NULL DEFAULT '',
+  min_qty numeric NOT NULL DEFAULT 1,
+  max_qty numeric,
+  unit_price numeric NOT NULL DEFAULT 0,
+  sort_order integer NOT NULL DEFAULT 0,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  data jsonb NOT NULL,
+  PRIMARY KEY (owner_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS public.erp_product_stocks (
+  id text NOT NULL,
+  owner_id text NOT NULL,
+  business_id text,
+  product_id text NOT NULL DEFAULT '',
+  branch_id text NOT NULL DEFAULT '',
+  warehouse_id text NOT NULL DEFAULT '',
+  stock numeric NOT NULL DEFAULT 0,
+  opening_stock numeric NOT NULL DEFAULT 0,
+  min_stock numeric NOT NULL DEFAULT 0,
+  reorder_level numeric NOT NULL DEFAULT 0,
+  max_stock numeric NOT NULL DEFAULT 0,
+  stock_location text NOT NULL DEFAULT '',
+  track_inventory boolean NOT NULL DEFAULT true,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  data jsonb NOT NULL,
+  PRIMARY KEY (owner_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS public.erp_tax_rates (
+  id text NOT NULL,
+  owner_id text NOT NULL,
+  business_id text,
+  name text NOT NULL DEFAULT '',
+  tax_type text NOT NULL DEFAULT 'exclusive',
+  rate numeric NOT NULL DEFAULT 0,
+  is_active boolean NOT NULL DEFAULT true,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  data jsonb NOT NULL,
+  PRIMARY KEY (owner_id, id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_erp_product_prices_product ON public.erp_product_prices (owner_id, product_id);
+CREATE INDEX IF NOT EXISTS idx_erp_product_price_tiers_product ON public.erp_product_price_tiers (owner_id, product_id, min_qty);
+CREATE INDEX IF NOT EXISTS idx_erp_product_stocks_product ON public.erp_product_stocks (owner_id, product_id);
+CREATE INDEX IF NOT EXISTS idx_erp_tax_rates_owner ON public.erp_tax_rates (owner_id, rate);
+
+ALTER TABLE public.erp_product_prices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.erp_product_price_tiers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.erp_product_stocks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.erp_tax_rates ENABLE ROW LEVEL SECURITY;
+
+-- ============================================================================
+-- 6. PURCHASE ORDERS, GRN, LANDED COSTS, MULTI-PAYMENTS & SUPPLIER LEDGER
+-- ============================================================================
+
+ALTER TABLE public.erp_suppliers ADD COLUMN IF NOT EXISTS code text NOT NULL DEFAULT '';
+ALTER TABLE public.erp_suppliers ADD COLUMN IF NOT EXISTS payment_terms text NOT NULL DEFAULT '';
+ALTER TABLE public.erp_suppliers ADD COLUMN IF NOT EXISTS currency text NOT NULL DEFAULT 'USD';
+
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS reference text NOT NULL DEFAULT '';
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS purchase_reference text NOT NULL DEFAULT '';
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS warehouse_id text NOT NULL DEFAULT '';
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS created_by text NOT NULL DEFAULT '';
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS received_by text NOT NULL DEFAULT '';
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS currency text NOT NULL DEFAULT 'USD';
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS exchange_rate numeric NOT NULL DEFAULT 1;
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS subtotal numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS discount numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS tax numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS shipping numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS customs_duty numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS handling_charges numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS other_expenses numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS landed_cost_method text NOT NULL DEFAULT 'by_value';
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS po_status text NOT NULL DEFAULT 'ordered';
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS receiving_status text NOT NULL DEFAULT 'pending_delivery';
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS payment_status text NOT NULL DEFAULT 'unpaid';
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS inspection_status text NOT NULL DEFAULT 'pending';
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS stock_posted boolean NOT NULL DEFAULT false;
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS expected_delivery_date text NOT NULL DEFAULT '';
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS received_date text NOT NULL DEFAULT '';
+ALTER TABLE public.erp_purchases ADD COLUMN IF NOT EXISTS due_date text NOT NULL DEFAULT '';
+
+ALTER TABLE public.erp_purchase_items ADD COLUMN IF NOT EXISTS ordered_qty numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_purchase_items ADD COLUMN IF NOT EXISTS received_qty numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_purchase_items ADD COLUMN IF NOT EXISTS remaining_qty numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_purchase_items ADD COLUMN IF NOT EXISTS bonus_qty numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_purchase_items ADD COLUMN IF NOT EXISTS damaged_qty numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_purchase_items ADD COLUMN IF NOT EXISTS shortage_qty numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_purchase_items ADD COLUMN IF NOT EXISTS base_unit text NOT NULL DEFAULT 'pc';
+ALTER TABLE public.erp_purchase_items ADD COLUMN IF NOT EXISTS unit_factor numeric NOT NULL DEFAULT 1;
+ALTER TABLE public.erp_purchase_items ADD COLUMN IF NOT EXISTS base_qty numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_purchase_items ADD COLUMN IF NOT EXISTS catalog_cost numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_purchase_items ADD COLUMN IF NOT EXISTS discount numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_purchase_items ADD COLUMN IF NOT EXISTS tax numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_purchase_items ADD COLUMN IF NOT EXISTS allocated_landed_cost numeric NOT NULL DEFAULT 0;
+ALTER TABLE public.erp_purchase_items ADD COLUMN IF NOT EXISTS final_cost_per_base_unit numeric NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS public.erp_purchase_payments (
+  id text NOT NULL,
+  owner_id text NOT NULL,
+  business_id text,
+  purchase_id text NOT NULL DEFAULT '',
+  supplier_id text NOT NULL DEFAULT '',
+  branch_id text NOT NULL DEFAULT '',
+  payment_date text NOT NULL DEFAULT '',
+  amount numeric NOT NULL DEFAULT 0,
+  method text NOT NULL DEFAULT 'cash',
+  account_id text NOT NULL DEFAULT '',
+  reference text NOT NULL DEFAULT '',
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  data jsonb NOT NULL,
+  PRIMARY KEY (owner_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS public.erp_goods_received_notes (
+  id text NOT NULL,
+  owner_id text NOT NULL,
+  business_id text,
+  grn_number text NOT NULL DEFAULT '',
+  purchase_id text NOT NULL DEFAULT '',
+  po_number text NOT NULL DEFAULT '',
+  supplier_id text NOT NULL DEFAULT '',
+  warehouse_id text NOT NULL DEFAULT '',
+  branch_id text NOT NULL DEFAULT '',
+  received_date text NOT NULL DEFAULT '',
+  received_by text NOT NULL DEFAULT '',
+  receiving_status text NOT NULL DEFAULT 'received',
+  inspection_status text NOT NULL DEFAULT 'passed',
+  stock_posted boolean NOT NULL DEFAULT false,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  data jsonb NOT NULL,
+  PRIMARY KEY (owner_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS public.erp_goods_received_items (
+  id text NOT NULL,
+  owner_id text NOT NULL,
+  business_id text,
+  grn_id text NOT NULL DEFAULT '',
+  purchase_id text NOT NULL DEFAULT '',
+  branch_id text NOT NULL DEFAULT '',
+  product_id text NOT NULL DEFAULT '',
+  product_name text NOT NULL DEFAULT '',
+  ordered_qty numeric NOT NULL DEFAULT 0,
+  received_qty numeric NOT NULL DEFAULT 0,
+  bonus_qty numeric NOT NULL DEFAULT 0,
+  damaged_qty numeric NOT NULL DEFAULT 0,
+  shortage_qty numeric NOT NULL DEFAULT 0,
+  posted_base_qty numeric NOT NULL DEFAULT 0,
+  batch_number text NOT NULL DEFAULT '',
+  expiry_date text NOT NULL DEFAULT '',
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  data jsonb NOT NULL,
+  PRIMARY KEY (owner_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS public.erp_purchase_expenses (
+  id text NOT NULL,
+  owner_id text NOT NULL,
+  business_id text,
+  purchase_id text NOT NULL DEFAULT '',
+  branch_id text NOT NULL DEFAULT '',
+  expense_type text NOT NULL DEFAULT '',
+  amount numeric NOT NULL DEFAULT 0,
+  allocation_method text NOT NULL DEFAULT 'by_value',
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  data jsonb NOT NULL,
+  PRIMARY KEY (owner_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS public.erp_purchase_return_items (
+  id text NOT NULL,
+  owner_id text NOT NULL,
+  business_id text,
+  return_id text NOT NULL DEFAULT '',
+  purchase_id text NOT NULL DEFAULT '',
+  branch_id text NOT NULL DEFAULT '',
+  product_id text NOT NULL DEFAULT '',
+  product_name text NOT NULL DEFAULT '',
+  qty numeric NOT NULL DEFAULT 0,
+  base_qty numeric NOT NULL DEFAULT 0,
+  amount numeric NOT NULL DEFAULT 0,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  data jsonb NOT NULL,
+  PRIMARY KEY (owner_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS public.erp_supplier_ledger (
+  id text NOT NULL,
+  owner_id text NOT NULL,
+  business_id text,
+  supplier_id text NOT NULL DEFAULT '',
+  purchase_id text NOT NULL DEFAULT '',
+  branch_id text NOT NULL DEFAULT '',
+  entry_date text NOT NULL DEFAULT '',
+  entry_type text NOT NULL DEFAULT '',
+  reference text NOT NULL DEFAULT '',
+  debit numeric NOT NULL DEFAULT 0,
+  credit numeric NOT NULL DEFAULT 0,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  data jsonb NOT NULL,
+  PRIMARY KEY (owner_id, id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_erp_purchase_payments_purchase ON public.erp_purchase_payments (owner_id, purchase_id);
+CREATE INDEX IF NOT EXISTS idx_erp_goods_received_notes_purchase ON public.erp_goods_received_notes (owner_id, purchase_id);
+CREATE INDEX IF NOT EXISTS idx_erp_goods_received_items_grn ON public.erp_goods_received_items (owner_id, grn_id);
+CREATE INDEX IF NOT EXISTS idx_erp_purchase_expenses_purchase ON public.erp_purchase_expenses (owner_id, purchase_id);
+CREATE INDEX IF NOT EXISTS idx_erp_purchase_return_items_return ON public.erp_purchase_return_items (owner_id, return_id);
+CREATE INDEX IF NOT EXISTS idx_erp_supplier_ledger_supplier ON public.erp_supplier_ledger (owner_id, supplier_id, entry_date DESC);
+
+ALTER TABLE public.erp_purchase_payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.erp_goods_received_notes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.erp_goods_received_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.erp_purchase_expenses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.erp_purchase_return_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.erp_supplier_ledger ENABLE ROW LEVEL SECURITY;
 
 GRANT USAGE ON SCHEMA public TO service_role;
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;

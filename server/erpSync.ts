@@ -138,6 +138,7 @@ const COLLECTION_SPECS: CollectionTableSpec[] = [
       barcode_symbology: str(item.barcodeSymbology, 'Code 128'),
       name: str(item.name),
       category_id: str(item.categoryId),
+      sub_category: str(item.subCategory),
       brand: str(item.brand),
       unit: str(item.unit, 'pc'),
       unit_category: str(item.unitCategory, 'Count'),
